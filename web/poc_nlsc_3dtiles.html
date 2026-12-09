@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PoC：國土測繪中心 3D Tiles（臺北市建物模型）</title>
+  <style>
+    html,body,#map{margin:0;height:100%;width:100%;background:#eef2f6;font-family:system-ui,"Noto Sans TC",sans-serif}
+    #hud{position:fixed;left:10px;top:10px;z-index:10;background:#fff;border:1px solid #e4e9ef;border-radius:12px;
+      padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.12);font-size:12px;max-width:300px;line-height:1.5}
+    #hud b{font-size:13px}
+    #stat{margin-top:6px;color:#555;font-variant-numeric:tabular-nums}
+  </style>
+  <!-- deck.gl + loaders.gl（3D Tiles）UMD -->
+  <script src="https://unpkg.com/deck.gl@9.0.33/dist.min.js"></script>
+  <script src="https://unpkg.com/@loaders.gl/core@4.3.3/dist/dist.min.js"></script>
+  <script src="https://unpkg.com/@loaders.gl/3d-tiles@4.3.3/dist/dist.min.js"></script>
+</head>
+<body>
+  <div id="hud">
+    <b>PoC：國土測繪中心 3D Tiles</b><br/>
+    臺北市建物模型（3D Tiles 1.1 / glTF）<br/>
+    <span style="color:#888">tileset：3dtiles.nlsc.gov.tw/building/tiles3d/0</span>
+    <div id="stat">載入中…</div>
+  </div>
+  <div id="map"></div>
+  <script>
+    const {DeckGL, Tile3DLayer, _GlobeView} = deck;
+    const Tiles3DLoader = loaders.Tiles3DLoader;
+    const TILESET = "https://3dtiles.nlsc.gov.tw/building/tiles3d/0/tileset.json";
+    const stat = document.getElementById("stat");
+    let t0 = performance.now(), tileCount = 0;
+    const deckgl = new DeckGL({
+      container: "map",
+      initialViewState: { longitude: 121.5495, latitude: 25.0523, zoom: 15, pitch: 55, bearing: -18 },
+      controller: true,
+      layers: [
+        new Tile3DLayer({
+          id: "nlsc-3dtiles",
+          data: TILESET,
+          loader: Tiles3DLoader,
+          loadOptions: { fetch: { mode: "cors" } },
+          onTilesetLoad: (ts) => {
+            const loadMs = Math.round(performance.now() - t0);
+            stat.innerHTML = `tileset 載入：${loadMs} ms<br/>已請求圖磚中…`;
+            try {
+              const c = ts.cartographicCenter;
+              if (c) deckgl.setProps({ initialViewState: { longitude: c[0], latitude: c[1], zoom: 15.5, pitch: 58, bearing: -18 } });
+            } catch (e) {}
+          },
+          onTileLoad: () => { tileCount++; const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize/1048576) : "?"; stat.innerHTML = `已載入圖磚：${tileCount}　heap：${mem} MB`; },
+          onTileError: (t, m) => { stat.innerHTML = "圖磚載入錯誤：" + (m || "?"); },
+          pointSize: 1,
+        }),
+      ],
+      onError: (e) => { stat.innerHTML = "錯誤：" + (e && e.message || e); console.error(e); },
+    });
+    window._deckgl = deckgl;
+  </script>
+</body>
+</html>

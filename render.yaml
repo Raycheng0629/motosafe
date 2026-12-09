@@ -1,0 +1,21 @@
+# Render Blueprint：一鍵部署 MotoSafe 後端（FastAPI + 靜態地圖前端，同一服務）
+# 用法：在 Render 新增 "Blueprint" 並指向本 repo，Render 會自動讀取此檔。
+services:
+  - type: web
+    name: motosafe
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore          # 離台灣最近，延遲最低
+    plan: free                 # 免費方案（閒置 15 分鐘會休眠，冷啟約 30–50 秒）
+    healthCheckPath: /health
+    autoDeploy: true           # push 到連結的分支就自動重新部署
+    envVars:
+      - key: MODEL_LIVE_INFERENCE
+        value: "0"             # 離線查表模式，不載入大模型
+      # 下列金鑰先留空，平台會走免金鑰 fallback；之後要用再到 Render 後台填：
+      # - key: GOOGLE_MAPS_API_KEY   # 地址精準定位（未填→Nominatim）
+      #   sync: false
+      # - key: CWA_API_KEY           # 即時天氣（未填→晴天 fallback）
+      #   sync: false
+      # - key: GEMINI_API_KEY        # 自然語言說明（未填→規則式說明）
+      #   sync: false

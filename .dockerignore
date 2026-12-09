@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 環境變數與金鑰（絕不進映像）
+.env
+.env.*
+!.env.example
+
+# 開發／文件雜項
+*.md
+!README.md
+docker-compose.yml
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# 本機暫存
+*.log
+.DS_Store
+Thumbs.db

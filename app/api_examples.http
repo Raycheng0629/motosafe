@@ -1,0 +1,43 @@
+### 機車路線風險評估 API — 範例請求（第 11 週：外部 API 串接）
+@host = http://localhost:8000
+
+### 健康檢查
+GET {{host}}/health
+
+### 模型與資料後設資訊
+GET {{host}}/api/meta
+
+### 查最近路口風險
+GET {{host}}/api/intersection/nearest?lat=25.0449&lon=121.5491
+
+### 查某座標天氣（無金鑰時回晴天 Fallback）
+GET {{host}}/api/weather/current?lat=25.09&lon=121.54
+
+### 【核心】完整路線規劃：起訖點 → OSRM 路線 → 天氣 → 沿途風險 → 說明
+POST {{host}}/api/route/plan
+Content-Type: application/json
+
+{
+  "start": [121.5425, 25.0945],
+  "end": [121.5205, 25.0760],
+  "alternatives": true
+}
+
+### 完整路線規劃（Demo 雨天切換 → 觸發動態風險調整）
+POST {{host}}/api/route/plan
+Content-Type: application/json
+
+{
+  "start": [121.5425, 25.0945],
+  "end": [121.5205, 25.0760],
+  "weather_override": { "is_raining": true }
+}
+
+### 路線風險（僅座標序列，沿用第 10 週端點）
+POST {{host}}/api/route/risk
+Content-Type: application/json
+
+{
+  "points": [[121.5425, 25.0945], [121.5440, 25.0960], [121.5491, 25.0449]],
+  "snap_radius_m": 100
+}

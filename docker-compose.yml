@@ -1,0 +1,26 @@
+# 第 11 週：外部 API 串接（OSRM / 氣象署 / Gemini）+ 後端容器化。
+services:
+  backend:
+    build: .
+    container_name: moto-risk-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATA_DIR=/app/data
+      - PREDICTIONS_CSV=/app/data/intersection_risk_predictions.csv
+      - METADATA_JSON=/app/data/model_metadata.json
+      - RAIN_SENSITIVITY_CSV=/app/data/rain_sensitivity.csv
+      - MODEL_LIVE_INFERENCE=0
+      - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+      # 外部 API（未填則走 Fallback，服務仍可運行）
+      - OSRM_BASE_URL=https://router.project-osrm.org
+      - CWA_API_KEY=${CWA_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=gemini-2.0-flash
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

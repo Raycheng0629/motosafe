@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#F2F4F7" />
+  <meta name="color-scheme" content="light" />
+  <meta name="description" content="MotoSafe：整合機器學習與地理資訊之機車路線風險評估平台。以交通部歷史事故資料評估路線風險，提供三路線比較與跟隨導航。" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>MotoSafe｜機車路線風險導航</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- ===== 桌面：極窄功能導覽列 ===== -->
+  <nav id="rail" class="rail" aria-label="功能">
+    <div class="rail-brand" title="MotoSafe"><span class="brand-dot"></span></div>
+    <button class="rail-btn active" id="railRoute" data-panel="route" aria-label="路線規劃">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M6 8.5v3.5a4 4 0 0 0 4 4h4"/></svg>
+      <span>路線</span>
+    </button>
+    <button class="rail-btn" id="railLayers" data-panel="layers" aria-label="圖層">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/></svg>
+      <span>圖層</span>
+    </button>
+    <button class="rail-btn" id="railInfo" data-panel="info" aria-label="資訊與排行">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      <span>資訊</span>
+    </button>
+  </nav>
+
+  <!-- ===== 路線規劃面板（桌面：rail 右側；手機：懸浮搜尋）===== -->
+  <section id="searchCard" class="card route-panel" aria-label="路線規劃">
+    <div class="rp-head">
+      <span class="rp-title">路線規劃</span>
+      <span class="rp-sub">機車風險感知</span>
+      <button class="collapse" id="routeCollapse" title="收合" aria-label="收合面板">‹</button>
+    </div>
+    <div class="field">
+      <span class="dot a"></span>
+      <input id="startInput" type="text" placeholder="起點（目前位置）" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" />
+      <button id="locateBtn" class="mini" title="使用目前位置" aria-label="使用目前位置">
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      </button>
+    </div>
+    <div class="field">
+      <span class="dot b"></span>
+      <input id="endInput" type="text" placeholder="輸入目的地（地址或地標）" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" />
+    </div>
+    <div class="wx-row">
+      <span class="wx-label">天氣情境</span>
+      <div class="seg">
+        <button class="seg-btn active" data-wx="auto">自動</button>
+        <button class="seg-btn" data-wx="clear">晴天</button>
+        <button class="seg-btn" data-wx="rain">雨天</button>
+      </div>
+      <span class="wx-info" id="weatherInfo"></span>
+    </div>
+    <div class="rp-actions">
+      <button id="demoBtn" class="ghost" title="以東吳大學→台北101體驗">體驗範例</button>
+      <button id="planBtn" class="primary">規劃路線</button>
+    </div>
+  </section>
+
+  <!-- ===== 路線比較（桌面：左欄下方；手機：底部 Sheet）===== -->
+  <section id="comparePanel" class="card compare-panel hidden" aria-label="路線比較">
+    <div class="panel-handle" id="panelHandle"></div>
+    <div class="panel-head">
+      <b>路線比較</b>
+      <span class="panel-sub" id="compareSub"></span>
+      <button class="panel-close" id="compareClose" aria-label="關閉">×</button>
+    </div>
+    <div class="pane">
+      <div class="tradeoff hidden" id="tradeoff"></div>
+      <div id="routeCards" class="route-cards"></div>
+      <div class="explanation" id="explanation"></div>
+      <div class="dataq" id="dataQuality"></div>
+      <div class="data-period" id="dataPeriod">資料涵蓋：交通部 A1／A2 事故明細・民國 109–113 年（2020–2024）・臺北市</div>
+    </div>
+    <button id="startNavBtn" class="primary big">開始導航</button>
+  </section>
+
+  <!-- ===== 圖層面板（桌面：浮動卡；手機：底部 Sheet）===== -->
+  <section id="layerPanel" class="card layer-panel hidden" aria-label="圖層">
+    <div class="panel-handle" id="layerHandle"></div>
+    <div class="panel-head">
+      <b>圖層</b>
+      <span class="panel-sub">依資料可用性</span>
+      <button class="panel-close" id="layerClose" aria-label="關閉">×</button>
+    </div>
+    <div class="pane layer-list" id="layerList">
+      <!-- 由 app.js 依真實資料建立；無資料的功能標示「待整合」且停用 -->
+    </div>
+    <div class="data-period layer-period">資料涵蓋：交通部 A1／A2・民國 109–113 年・臺北市　|　風險為歷史密度分級，非事故發生機率</div>
+  </section>
+
+  <!-- ===== 資訊面板（危險路口排行 + 模型方法 + 誠信）===== -->
+  <section id="infoPanel" class="card info-panel hidden" aria-label="資訊與排行">
+    <div class="panel-handle" id="infoHandle"></div>
+    <div class="panel-head">
+      <b>資訊與排行</b>
+      <span class="panel-sub">真實模型與資料</span>
+      <button class="panel-close" id="infoClose" aria-label="關閉">×</button>
+    </div>
+    <div class="pane" id="infoBody"></div>
+  </section>
+
+  <!-- ===== 浮動地圖控制（右側）===== -->
+  <div class="controls" id="controls">
+    <button id="layersBtn" class="ctrl only-mobile" title="圖層" aria-label="圖層">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/></svg>
+    </button>
+    <button id="infoBtn" class="ctrl only-mobile" title="資訊與排行" aria-label="資訊與排行">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+    </button>
+    <button id="tiltBtn" class="ctrl" title="2D / 3D 視角">3D</button>
+    <button id="recenterBtn" class="ctrl" title="回到我的位置" aria-label="回到我的位置">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+    </button>
+    <button id="homeBtn" class="ctrl" title="回到台北市" aria-label="回到台北市">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/></svg>
+    </button>
+  </div>
+
+  <!-- ===== 圖例（桌面）===== -->
+  <div class="legend" id="legend">
+    <div class="legend-title">歷史事故風險</div>
+    <div class="legend-row"><span class="sw" style="background:#34A853"></span>低</div>
+    <div class="legend-row"><span class="sw" style="background:#FBBC04"></span>中</div>
+    <div class="legend-row"><span class="sw" style="background:#FA7B17"></span>高</div>
+    <div class="legend-row"><span class="sw" style="background:#EA4335"></span>極高</div>
+    <div class="legend-note">歷史事故密度分級，非事故發生機率</div>
+  </div>
+
+  <!-- ===== 導航：上方轉彎指示 ===== -->
+  <div id="navBanner" class="nav-banner hidden">
+    <div class="man-icon" id="manIcon">↑</div>
+    <div class="man-body">
+      <div class="man-dist" id="manDist">—</div>
+      <div class="man-instr" id="manInstr">準備出發</div>
+    </div>
+  </div>
+
+  <!-- 導航：前方高風險路口警示（真實歷史資料，不閃爍）-->
+  <div id="navWarn" class="nav-warn hidden" role="status" aria-live="polite"></div>
+
+  <!-- ===== 導航：下方狀態列 ===== -->
+  <div id="navBar" class="nav-bar hidden">
+    <div class="nav-stats">
+      <div class="nav-stat"><b id="navEta">—</b><span>預計抵達</span></div>
+      <div class="nav-stat"><b id="navRemain">—</b><span>剩餘距離</span></div>
+      <div class="nav-stat"><b id="navRisk">—</b><span>路線風險</span></div>
+    </div>
+    <div class="nav-actions">
+      <button id="voiceBtn" class="nav-ctrl active" title="語音播報" aria-label="語音播報">🔊</button>
+      <button id="simBtn" class="nav-ctrl" title="示範行駛（無需實際移動）">示範</button>
+      <button id="endNavBtn" class="nav-end">結束</button>
+    </div>
+  </div>
+
+  <!-- ===== 路口詳細（點風險點彈出）===== -->
+  <div class="detail hidden" id="detail">
+    <button class="detail-close" id="detailClose" aria-label="關閉">×</button>
+    <div class="detail-body" id="detailBody"></div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
