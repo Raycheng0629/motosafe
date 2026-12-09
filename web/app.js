@@ -524,9 +524,20 @@ function fitRoutes() {
 function showCompare() {
   state.screen = "compare";
   $("comparePanel").classList.remove("hidden");
-  if (innerWidth < 768) compareSheet.openTo(0); else compareSheet.clear();
+  if (innerWidth < 768) {
+    compareSheet.openTo(0);
+  } else {
+    compareSheet.clear();
+    // 桌面：規劃完成後自動收合「路線規劃」面板，讓比較面板升到頂端不被遮擋
+    $("searchCard").classList.add("collapsed");
+    $("routeCollapse").textContent = "›";
+  }
 }
-$("compareClose").onclick = () => { $("comparePanel").classList.add("hidden"); compareSheet.clear(); state.screen = "search"; };
+function expandRoutePanel() {
+  $("searchCard").classList.remove("collapsed");
+  $("routeCollapse").textContent = "‹";
+}
+$("compareClose").onclick = () => { $("comparePanel").classList.add("hidden"); compareSheet.clear(); expandRoutePanel(); state.screen = "search"; };
 $("planBtn").onclick = doPlanAndCompare;
 $("startNavBtn").onclick = () => startNav(state.selected);
 
@@ -540,9 +551,51 @@ function glyph(s) {
   if (m.includes("right")) return m.includes("slight") ? "↗" : "→";
   return "↑";
 }
+/* ---- 語音：優先挑裝置上的中文「女聲」（實際聲音視裝置而定；要改男聲改 VOICE_GENDER 即可）---- */
+const VOICE_GENDER = "female";   // "female" | "male"
+const FEMALE_HINTS = ["mei-jia", "meijia", "hsiaochen", "yating", "hanhan", "xiaoxiao", "xiaoyi", "zhiyu", "shanshan", "google 國語", "google mandarin", "female", "女"];
+const MALE_HINTS = ["yunjhe", "zhiwei", "kangkang", "yunyang", "liang", "male", "男"];
+let ttsVoice = null;
+function pickVoice() {
+  if (!("speechSynthesis" in window)) return;
+  const all = speechSynthesis.getVoices();
+  const zh = all.filter((v) => /zh/i.test(v.lang));
+  if (!zh.length) { ttsVoice = null; return; }
+  const tw = zh.filter((v) => /tw|hant/i.test(v.lang));
+  const pool = tw.length ? tw : zh;
+  const want = VOICE_GENDER === "male" ? MALE_HINTS : FEMALE_HINTS;
+  const avoid = VOICE_GENDER === "male" ? FEMALE_HINTS : MALE_HINTS;
+  let pick = pool.find((v) => want.some((n) => v.name.toLowerCase().includes(n)));
+  if (!pick) pick = pool.find((v) => !avoid.some((n) => v.name.toLowerCase().includes(n)));
+  ttsVoice = pick || pool[0];
+}
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
 function speak(t) {
   if (!state.nav.voice || !("speechSynthesis" in window)) return;
-  try { const u = new SpeechSynthesisUtterance(t); u.lang = "zh-TW"; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  try {
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = "zh-TW"; u.rate = 1.05;
+    if (!ttsVoice) pickVoice();
+    if (ttsVoice) u.voice = ttsVoice;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+/* ---- 路線風險：分數 → 等級徽章（與地圖圖例同色系）---- */
+function riskBand(score) {
+  const s = Number(score) || 0;
+  if (s >= 75) return { lvl: 3, label: "極高" };
+  if (s >= 55) return { lvl: 2, label: "高" };
+  if (s >= 30) return { lvl: 1, label: "中" };
+  return { lvl: 0, label: "低" };
+}
+function setNavRisk(score) {
+  const b = riskBand(score), el = $("navRisk");
+  if (!el) return;
+  el.textContent = b.label;
+  el.style.background = RCOL[b.lvl];
+  el.style.color = (b.lvl === 1) ? "#4A3800" : "#fff";   // 黃底用深字確保可讀性
 }
 function startNav(idx) {
   const rt = state.routes[idx]; if (!rt) { toast("請先選擇路線"); return; }
@@ -557,7 +610,7 @@ function startNav(idx) {
   n.stepIdx = 0; n.lastSpoken = -1; n.offCount = 0; n.totalDist = rt.distance_m; n.totalDur = rt.duration_s;
   $("searchCard").classList.add("hidden"); $("comparePanel").classList.add("hidden"); compareSheet.clear(); $("legend").classList.add("hidden");
   $("navBanner").classList.remove("hidden"); $("navBar").classList.remove("hidden");
-  $("navRisk").textContent = rt.mean_risk_score_adjusted.toFixed(0);
+  setNavRisk(rt.mean_risk_score_adjusted);
   setRiskVisible(false);
   drawRoutes(true);
   map.easeTo({ center: n.coords[0], zoom: 17, pitch: 60, bearing: bearing(n.coords[0], n.coords[1] || n.coords[0]), duration: 900 });
@@ -628,7 +681,7 @@ async function reroute(pos) {
   const n = state.nav;
   n.steps = (rt.steps && rt.steps.length) ? rt.steps.slice() : n.steps;
   n.coords = rt.geometry.slice(); n.stepIdx = 0; n.lastSpoken = -1; n.totalDist = rt.distance_m; n.totalDur = rt.duration_s;
-  $("navRisk").textContent = rt.mean_risk_score_adjusted.toFixed(0);
+  setNavRisk(rt.mean_risk_score_adjusted);
   drawRoutes(true); speak("路線已更新");
 }
 function endNav() {
@@ -767,7 +820,7 @@ function closeLayers() {
   $("railRoute") && $("railRoute").classList.add("active");
 }
 $("railLayers").onclick = () => { state.panel === "layers" && !$("layerPanel").classList.contains("hidden") ? closeLayers() : openLayers(); };
-$("railRoute").onclick = () => { closeLayers(); closeInfo(); $("searchCard").classList.remove("collapsed"); };
+$("railRoute").onclick = () => { closeLayers(); closeInfo(); expandRoutePanel(); };
 $("layerClose").onclick = closeLayers;
 $("layersBtn").onclick = () => { $("layerPanel").classList.contains("hidden") ? openLayers() : closeLayers(); };
 $("routeCollapse").onclick = () => {

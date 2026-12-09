@@ -151,13 +151,15 @@
   <div id="navBar" class="nav-bar hidden">
     <div class="nav-stats">
       <div class="nav-stat"><b id="navEta">—</b><span>預計抵達</span></div>
+      <div class="nav-divider"></div>
       <div class="nav-stat"><b id="navRemain">—</b><span>剩餘距離</span></div>
-      <div class="nav-stat"><b id="navRisk">—</b><span>路線風險</span></div>
+      <div class="nav-divider"></div>
+      <div class="nav-stat nav-stat-risk"><span class="risk-badge" id="navRisk">—</span><span>路線風險</span></div>
     </div>
     <div class="nav-actions">
       <button id="voiceBtn" class="nav-ctrl active" title="語音播報" aria-label="語音播報">🔊</button>
-      <button id="simBtn" class="nav-ctrl" title="示範行駛（無需實際移動）">示範</button>
-      <button id="endNavBtn" class="nav-end">結束</button>
+      <button id="simBtn" class="nav-ctrl wide" title="示範行駛（無需實際移動）">示範</button>
+      <button id="endNavBtn" class="nav-end">結束導航</button>
     </div>
   </div>
 
