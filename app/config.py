@@ -75,6 +75,8 @@ class Settings:
     NOMINATIM_URL: str = os.getenv(
         "NOMINATIM_URL", "https://nominatim.openstreetmap.org/search"
     )
+    # Photon（komoot）免金鑰後備；對雲端 IP 友善，部署後優先於 Nominatim
+    PHOTON_URL: str = os.getenv("PHOTON_URL", "https://photon.komoot.io/api/")
     # 查詢偏好框（台北都會區，lon/lat）：min_lon,min_lat,max_lon,max_lat
     GEOCODE_BIAS_BOX: str = os.getenv("GEOCODE_BIAS_BOX", "121.35,24.95,121.70,25.22")
 

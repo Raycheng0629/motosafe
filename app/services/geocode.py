@@ -89,8 +89,38 @@ def _nominatim(q: str, timeout: float) -> Optional[dict]:
     return None
 
 
+def _photon(q: str, timeout: float) -> Optional[dict]:
+    """Photon（komoot）後備。對雲端／資料中心 IP 友善（Nominatim 會封鎖雲端 IP，
+    故部署到伺服器後優先用 Photon）。以台北都會區中心做偏好，並過濾僅留台灣結果。"""
+    params = {"q": q, "limit": "5", "lang": "default"}
+    box = _bias_box()
+    if box:
+        # Photon 以 lat/lon 做「就近優先」的軟性偏好（非硬性過濾）
+        params["lat"] = (box[1] + box[3]) / 2
+        params["lon"] = (box[0] + box[2]) / 2
+    resp = httpx.get(settings.PHOTON_URL, params=params, timeout=timeout,
+                     headers={"User-Agent": _UA})
+    resp.raise_for_status()
+    feats = (resp.json() or {}).get("features") or []
+    for f in feats:
+        props = f.get("properties", {}) or {}
+        cc = props.get("countrycode")
+        if cc and cc != "TW":  # 只接受台灣；無國碼者也接受
+            continue
+        coords = (f.get("geometry", {}) or {}).get("coordinates")
+        if coords and len(coords) == 2:
+            parts = [props.get("name"), props.get("street"), props.get("district"), props.get("city")]
+            label = ", ".join([p for p in parts if p]) or q
+            return {"lon": float(coords[0]), "lat": float(coords[1]), "label": label, "source": "photon"}
+    return None
+
+
 def geocode(q: str) -> Optional[dict]:
-    """地址→座標。Google 優先、Nominatim 後備。全部查無回傳 None。"""
+    """地址→座標。Google（有金鑰時）優先；免金鑰後備依序 Photon → Nominatim。
+
+    伺服器部署後 Nominatim 會封鎖雲端 IP，故後備以 Photon 為先（對雲端友善）。
+    全部查無回傳 None。
+    """
     q = (q or "").strip()
     if not q:
         return None
@@ -102,10 +132,15 @@ def geocode(q: str) -> Optional[dict]:
             if hit:
                 return hit
         except Exception:
-            # Google 失敗（金鑰/配額/網路）→ 靜默退回 Nominatim，不中斷使用者
+            # Google 失敗（金鑰/配額/網路）→ 靜默退回免金鑰後備，不中斷使用者
             pass
 
-    try:
-        return _nominatim(q, timeout)
-    except Exception:
-        return None
+    # 免金鑰後備：Photon（雲端可用）優先，Nominatim 次之；各自失敗就換下一個
+    for fn in (_photon, _nominatim):
+        try:
+            hit = fn(q, timeout)
+            if hit:
+                return hit
+        except Exception:
+            continue
+    return None
