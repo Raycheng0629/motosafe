@@ -1,7 +1,7 @@
 /* ===== MotoSafe 機車路線風險導航 前端 =====
  * 流程：目前位置(起點) → 輸入地址(目的地) → 三路線比較(最佳/最安全/折衷) → 跟隨導航
  * 地圖：MapLibre GL + OpenFreeMap liberty 向量圖磚（免金鑰，3D 建築可上色）
- * 資料：全部來自本專案 FastAPI 後端（嚴謹模型，10,393 路口）
+ * 資料：全部來自本專案 FastAPI 後端（最終模型 platform_data，10,061 路口）
  */
 "use strict";
 
@@ -345,17 +345,16 @@ map.on("click", (e) => {
   disarmPick();
 });
 
-/* ---------- SHAP 因子長條 ---------- */
-function shapBars(factors) {
+/* ---------- 主要影響因子（最終模型 explain：因子＋升降方向）---------- */
+function factorList(factors) {
   const fs = (factors || []).slice(0, 4);
   if (!fs.length) return "<div class='factor'>無突出因素</div>";
-  const maxAbs = Math.max(...fs.map((f) => Math.abs(f.shap_value)), 1e-6);
-  return `<div class="shap">` + fs.map((f) => {
-    const up = !/降低|減少|下降/.test(f.effect || "");   // 預設視為提高風險
-    const w = Math.max(6, Math.round(Math.abs(f.shap_value) / maxAbs * 100));
-    return `<div class="shap-row">
-      <div class="shap-top"><b>${f.label}</b><span class="shap-eff">${up ? "↑提高" : "↓降低"}　${f.shap_value >= 0 ? "+" : ""}${f.shap_value.toFixed(3)}</span></div>
-      <div class="shap-bar"><i class="${up ? "shap-up" : "shap-down"}" style="width:${w}%"></i></div>
+  return `<div class="flist">` + fs.map((f) => {
+    const up = !!f.up;
+    return `<div class="frow">
+      <span class="fdir ${up ? "up" : "down"}">${up ? "↑提高" : "↓降低"}</span>
+      <span class="flabel">${f.label}</span>
+      <span class="fval">${f.value}</span>
     </div>`;
   }).join("") + `</div>`;
 }
@@ -364,14 +363,14 @@ function shapBars(factors) {
 async function showDetail(osmid) {
   try {
     const r = await fetch(`${API}/api/intersection/${osmid}`); if (!r.ok) return;
-    const d = await r.json(), p = d.probabilities;
+    const d = await r.json();
+    const mu = (d.mu != null) ? Number(d.mu).toFixed(1) : "—";
     $("detailBody").innerHTML = `
       <h3>路口 #${d.osmid}</h3>
       <span class="lvl" style="background:${RCOL[d.risk_level]}">${d.risk_label}</span>
-      <div style="font-size:13px;color:var(--text-2)">風險分數 <b style="color:var(--text)">${Math.round(d.risk_score_0_100)}</b> / 100　岔路數 ${d.street_count ?? "—"}</div>
-      <div class="prob">${["低", "中", "高", "極高"].map((n) => `<div><div class="pv">${(p[n] * 100).toFixed(0)}%</div>${n}</div>`).join("")}</div>
-      <div class="factors"><div style="font-size:12px;color:var(--text-2);margin-bottom:2px">主要影響因子（SHAP，統計關聯非因果）</div>${shapBars(d.top_factors)}</div>
-      <div class="detail-note">長條長度＝該因子對此分類的 SHAP 影響大小；<span style="color:var(--risk-3)">紅＝提高</span>、<span style="color:var(--safe)">綠＝降低</span>風險模型輸出。風險分數為等級縮放值，非事故發生機率。</div>`;
+      <div style="font-size:13px;color:var(--text-2)">期望事故數 <b style="color:var(--text)">${mu}</b> 件／年（模型對 113 年預測）</div>
+      <div class="factors"><div style="font-size:12px;color:var(--text-2);margin-bottom:4px">主要影響因子（統計關聯，非因果）</div>${factorList(d.factors)}</div>
+      <div class="detail-note"><span style="color:var(--risk-3)">↑＝提高</span>、<span style="color:var(--safe)">↓＝降低</span>該路口風險；期望事故數為模型對 113 年的預測值，非個人事故發生機率。</div>`;
     $("detail").classList.remove("hidden");
     if (innerWidth < 768) detailSheet.openTo(0);
   } catch (e) {}
@@ -474,11 +473,11 @@ function renderTradeoff() {
   if (fi == null || si == null || fi === si || !rf || !rs) { el.classList.add("hidden"); return; }
   const dMin = fmtMin(rs.duration_s) - fmtMin(rf.duration_s);
   const dHot = hiCount(rf) - hiCount(rs);
-  const dScore = Math.round(rf.mean_risk_score_adjusted - rs.mean_risk_score_adjusted);
+  const dSumR = Math.round((rf.sum_r - rs.sum_r) * 10) / 10;
   const timePart = dMin > 0 ? `多花 ${dMin} 分鐘` : (dMin < 0 ? `還快 ${-dMin} 分鐘` : "時間相近");
   let gain;
-  if (dHot > 0) gain = `可避開 ${dHot} 處已識別的歷史事故熱區`;
-  else if (dScore > 0) gain = `路線風險分可降低 ${dScore}`;
+  if (dHot > 0) gain = `可避開 ${dHot} 處高風險路口`;
+  else if (dSumR > 0) gain = `沿途期望事故數可降低約 ${dSumR} 件`;
   else { el.classList.add("hidden"); return; }   // 無取捨優勢則不顯示，避免誤導
   el.innerHTML = `<span class="ti">🛡️</span><span>選「最安全路線」比最快路線${timePart}，${gain}。</span>`;
   el.classList.remove("hidden");
@@ -509,21 +508,21 @@ function renderCards() {
     const rt = state.routes[c.idx], pr = primaryRole(c.roles);
     const name = pr ? ROLE_META[pr].name : "替代路線";
     const mins = fmtMin(rt.duration_s), km = (rt.distance_m / 1000).toFixed(1);
-    const hi = (rt.summary.level_counts["2"] || 0) + (rt.summary.level_counts["3"] || 0);
+    const hi = rt.high_count ?? 0, ext = rt.extreme_count ?? 0, sumr = rt.sum_r ?? 0;
     const score = rt.mean_risk_score_adjusted;
     const badges = c.roles.map((r) => `<span class="badge ${ROLE_META[r].cls}">${ROLE_META[r].badge}</span>`).join("") || `<span class="badge alt">替代</span>`;
     return `<div class="rcard ${c.idx === state.selected ? "sel" : ""}" data-i="${c.idx}">
       <div class="rtop"><span class="rname">${name}</span><span class="badges">${badges}</span></div>
       <div class="rbig">${mins} <small>分鐘</small></div>
       <div class="rbar"><i style="width:${Math.min(100, score)}%;background:${RCOL[rt.summary.max_risk_level]}"></i></div>
-      <div class="rmeta"><div>距離 <b>${km}</b> km</div><div>風險分 <b>${Math.round(score)}</b></div><div>高風險路口 <b>${hi}</b></div></div>
+      <div class="rmeta"><div>距離 <b>${km}</b> km</div><div>沿途期望事故 <b>${sumr}</b></div><div>高風險 <b>${hi}</b>（極高 ${ext}）</div></div>
     </div>`;
   }).join("");
   $("routeCards").querySelectorAll(".rcard").forEach((el) => el.onclick = () => { state.selected = +el.dataset.i; renderCards(); drawRoutes(false); });
   renderTradeoff();
-  $("explanation").textContent = data.explanation;
+  $("explanation").innerHTML = `${data.explanation}<div class="eval-note">離線評估（500 組起訖點）：平衡路線較最快路線平均多約 4.7% 時間，沿途路口 113 年實際事故少約 22.5%；較安全路線多約 8.8%、少約 28.1%。</div>`;
   const dq = data.data_quality;
-  $("dataQuality").textContent = `路線來源：${dq.osrm === "osrm" ? "OSRM" : "直線估計（OSRM 不可用）"}　天氣：${data.weather.condition}（${dq.weather}）　說明：${dq.explanation === "gemini" ? "Gemini" : "規則式"}`;
+  $("dataQuality").textContent = `路線：路網圖論（成本 t＋λ·r）　天氣：${data.weather.condition}（${dq.weather}）　說明：規則式`;
   $("weatherInfo").textContent = data.weather.is_raining ? "🌧 雨天情境" : "☀ 晴天情境";
   const n = state.routes.length;
   $("compareSub").textContent = `${n} 條路線供比較`;
@@ -681,7 +680,7 @@ function onPos(lon, lat, heading) {
   $("navEta").textContent = etaStr(n.totalDist > 0 ? n.totalDur * (remain / n.totalDist) : 0);
   if (haversine(pos, n.coords[n.coords.length - 1]) < 25) { arrive(); return; }
   if (near.dist > 60) n.offCount++; else n.offCount = 0;
-  if (n.offCount >= 3) { n.offCount = 0; reroute(pos); }
+  if (n.offCount >= 3 && !n.sim) { n.offCount = 0; reroute(pos); }   // 示範模式不重新規劃，避免與示範路徑互相打架
   // 前方高風險路口警示（真實歷史熱點，≤150m，不閃爍）
   let wH = null, wD = Infinity;
   for (const h of n.hotspots) {
@@ -789,7 +788,7 @@ const SVG = {
 };
 // 真實圖層（有資料、可操作）＋ 待整合（無資料，停用、標示清楚，不做假按鈕）
 const LAYER_DEFS = [
-  { id: "risk", icon: "warn", name: "事故風險圖層", desc: "10,393 路口歷史風險分級（框內載入）", get: () => state.showRisk,
+  { id: "risk", icon: "warn", name: "路口風險圖層", desc: "10,061 路口・模型風險分級（框內載入）", get: () => state.showRisk,
     set: (v) => { state.showRisk = v; setRiskVisible(v); if (v) loadBbox(); } },
   { id: "hotspot", icon: "pin", name: "路線事故熱區標記", desc: "所選路線上的高風險路口", get: () => state.showHotspots,
     set: (v) => { state.showHotspots = v; drawRouteHotspots(); } },
@@ -876,16 +875,20 @@ async function buildInfoPanel() {
     fetch(`${API}/api/meta`).then((r) => r.json()),
     fetch(`${API}/api/intersections/top?n=20`).then((r) => r.json()),
   ]); } catch (e) { $("infoBody").innerHTML = `<div class="info-sec">資訊載入失敗，請稍後再試</div>`; return; }
-  const ranks = top.map((t, i) => `
+  const f3 = (x) => (x == null ? "—" : Number(x).toFixed(3));
+  const ranks = top.map((t, i) => {
+    const mu = (t.mu != null) ? Number(t.mu).toFixed(1) : "—";
+    return `
     <div class="rank-row" data-osmid="${t.osmid}" data-lon="${t.lon}" data-lat="${t.lat}">
       <span class="rank-no">${i + 1}</span>
       <span class="rank-dot" style="background:${RCOL[t.risk_level]}"></span>
       <span class="rank-main">
         <span class="rank-title">路口 #${t.osmid}　<span style="color:${RCOL[t.risk_level]}">${t.risk_label}</span></span>
-        <span class="rank-sub">岔路 ${t.street_count ?? "—"}・極高機率 ${(t.extreme_risk_score * 100).toFixed(0)}%</span>
+        <span class="rank-sub">期望事故數 ${mu} 件／年（113 年預測）</span>
       </span>
-      <span class="rank-score">${Math.round(t.risk_score_0_100)}</span>
-    </div>`).join("");
+      <span class="rank-score">${mu}</span>
+    </div>`;
+  }).join("");
   $("infoBody").innerHTML = `
     <div class="info-sec">
       <h4>全市危險路口排行 <small>Top 20・點擊定位</small></h4>
@@ -894,16 +897,15 @@ async function buildInfoPanel() {
     <div class="info-sec">
       <h4>模型與方法</h4>
       <div class="metrics">
-        <div class="metric"><b>${pct(meta.cv_macro_f1)}</b><span>Macro F1（時序 CV）</span></div>
-        <div class="metric"><b>${pct(meta.development_holdout_macro_f1)}</b><span>Macro F1（113年 holdout）</span></div>
-        <div class="metric"><b>${pct(meta.cv_recall_level_3)}</b><span>極高風險 recall（CV）</span></div>
-        <div class="metric"><b>${pct(meta.holdout_recall_high_or_extreme)}</b><span>高+極高 recall（holdout）</span></div>
+        <div class="metric"><b>${f3(meta.cv_macro_f1)}</b><span>Macro F1（時序 CV）</span></div>
+        <div class="metric"><b>${f3(meta.holdout_macro_f1)}</b><span>Macro F1（113 年測試）</span></div>
+        <div class="metric"><b>${f3(meta.holdout_recall_level_3)}</b><span>極高風險 recall（113 年測試）</span></div>
       </div>
       <div style="margin-top:9px">
-        <div class="kv"><span>模型</span><b>${meta.model_name || "Random Forest"}</b></div>
-        <div class="kv"><span>特徵數</span><b>${meta.feature_count ?? "—"} 項</b></div>
-        <div class="kv"><span>路口數</span><b>${(meta.intersection_count ?? 0).toLocaleString()} 個</b></div>
-        <div class="kv"><span>極高風險警示 F1</span><b>${pct(meta.extreme_alert_f1)}</b></div>
+        <div class="kv"><span>模型</span><b>${meta.model_name || "XGBoost（Poisson 迴歸）"}</b></div>
+        <div class="kv"><span>特徵數</span><b>${meta.feature_count ?? 64} 項</b></div>
+        <div class="kv"><span>路口數</span><b>評估 ${(meta.intersection_count_eval ?? 10393).toLocaleString()}・地圖 ${(meta.intersection_count_map ?? 0).toLocaleString()}</b></div>
+        <div class="kv"><span>比較基準（去年等級）</span><b>Macro F1 ${f3(meta.baseline_macro_f1)}・極高 recall ${f3(meta.baseline_recall_level_3)}</b></div>
       </div>
     </div>
     <div class="info-sec">
