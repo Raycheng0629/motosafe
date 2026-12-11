@@ -331,14 +331,18 @@ function refreshRisk() { const s = map.getSource("risk-pts"); if (s && _riskFC) 
 function setRiskVisible(v) { try { map.setLayoutProperty("risk-pts-layer", "visibility", v ? "visible" : "none"); } catch (e) {} }
 
 /* 點風險點 → 詳細；點空白 → 設目的地 */
-map.on("click", "risk-pts-layer", (e) => { if (!e.features[0]) return; e.originalEvent._hit = true; showDetail(e.features[0].properties.osmid); });
+map.on("click", "risk-pts-layer", (e) => { if (!e.features[0]) return; if (armedPick) return; e.originalEvent._hit = true; showDetail(e.features[0].properties.osmid); });
 map.on("mouseenter", "risk-pts-layer", () => (map.getCanvas().style.cursor = "pointer"));
 map.on("mouseleave", "risk-pts-layer", () => (map.getCanvas().style.cursor = ""));
+let armedPick = null, startChosen = false;   // armedPick：取點模式；startChosen：使用者是否已自選起點（避免定位回呼覆蓋）
+function disarmPick() { armedPick = null; $("startPinBtn").classList.remove("armed"); $("endPinBtn").classList.remove("armed"); }
 map.on("click", (e) => {
   if (e.originalEvent._hit || state.screen === "nav") return;
   const ll = [e.lngLat.lng, e.lngLat.lat];
-  setEndCoord(ll, `地圖座標 ${ll[1].toFixed(4)}, ${ll[0].toFixed(4)}`);
-  toast("已設為目的地，可按「規劃路線」");
+  const label = `地圖座標 ${ll[1].toFixed(4)}, ${ll[0].toFixed(4)}`;
+  if (armedPick === "start") { setStart(ll, label, false); startChosen = true; toast("已設為起點，可按「規劃路線」"); }
+  else { setEndCoord(ll, label); toast("已設為目的地，可按「規劃路線」"); }
+  disarmPick();
 });
 
 /* ---------- SHAP 因子長條 ---------- */
@@ -377,11 +381,15 @@ $("detailClose").onclick = () => { $("detail").classList.add("hidden"); detailSh
 /* ---------- 定位與地址 ---------- */
 function setStart(ll, label, fly) { state.start = ll; state.startLabel = label; $("startInput").value = label; placeMarker("start", ll); if (fly) map.flyTo({ center: ll, zoom: 15 }); }
 function setEndCoord(ll, label) { state.end = ll; state.endLabel = label; $("endInput").value = label; placeMarker("end", ll); }
-function autoLocate() {
-  if (!navigator.geolocation) { setStart(SCU, "示範起點（東吳士林）", false); return; }
+function autoLocate(force) {
+  // force=true：使用者主動按「目前位置」鈕；否則為載入時自動定位（不覆蓋使用者已自選的起點）
+  if (!navigator.geolocation) { if (force) toast("此裝置無法定位，請輸入地址或點地圖"); else if (!startChosen) setStart(SCU, "示範起點（東吳士林）", false); return; }
   navigator.geolocation.getCurrentPosition(
-    (pos) => setStart([pos.coords.longitude, pos.coords.latitude], "目前位置", true),
-    () => { setStart(SCU, "示範起點（東吳士林）", false); toast("無法取得定位，先用示範起點，可手動輸入"); },
+    (pos) => { if (force || !startChosen) { setStart([pos.coords.longitude, pos.coords.latitude], "目前位置", true); startChosen = true; } },
+    () => {
+      if (force) toast("無法取得定位，請輸入地址或點地圖");
+      else if (!startChosen) { setStart(SCU, "示範起點（東吳士林）", false); toast("無法取得定位，先用示範起點，可手動輸入"); }
+    },
     { enableHighAccuracy: true, timeout: 8000 }
   );
 }
@@ -398,18 +406,43 @@ async function geocodeEnd(q) {
 }
 async function geocodeStart(q) {
   if (!q.trim()) return false;
-  try { const ll = await geocode(q); if (!ll) { toast("找不到起點地址"); return false; } setStart(ll, q, true); return true; }
+  try { const ll = await geocode(q); if (!ll) { toast("找不到起點地址"); return false; } setStart(ll, q, true); startChosen = true; return true; }
   catch (e) { return false; }
 }
 $("endInput").addEventListener("keydown", (e) => { if (e.key === "Enter") geocodeEnd(e.target.value); });
 $("startInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.value !== "目前位置") geocodeStart(e.target.value); });
-$("locateBtn").onclick = autoLocate;
+$("locateBtn").onclick = () => autoLocate(true);
+// 在地圖上點選起點／終點：按圖釘鈕「武裝」下一次地圖點擊
+$("startPinBtn").onclick = () => {
+  const on = armedPick !== "start"; disarmPick();
+  if (on) { armedPick = "start"; $("startPinBtn").classList.add("armed"); toast("請在地圖上點選起點"); }
+};
+$("endPinBtn").onclick = () => {
+  const on = armedPick !== "end"; disarmPick();
+  if (on) { armedPick = "end"; $("endPinBtn").classList.add("armed"); toast("請在地圖上點選終點"); }
+};
+
+// 規劃前確保起／終點已解析（輸入了地址但沒按 Enter 也能用）
+async function ensurePoint(which) {
+  const isStart = which === "start";
+  const input = isStart ? $("startInput") : $("endInput");
+  const cur = isStart ? state.start : state.end;
+  const curLabel = isStart ? state.startLabel : state.endLabel;
+  const v = input.value.trim();
+  if (isStart && v === "目前位置" && cur) return true;   // 使用目前位置
+  if (cur && (v === "" || v === curLabel)) return true;   // 已設定且輸入未變更
+  if (v === "") { if (!cur) toast(isStart ? "請設定起點：輸入地址、按定位或點地圖" : "請設定終點：輸入地址或點地圖"); return !!cur; }
+  return isStart ? await geocodeStart(v) : await geocodeEnd(v);  // 輸入了新地址 → 地理編碼
+}
 
 /* ---------- 路線規劃 ---------- */
 async function planRoute(overrideStart) {
+  if (!overrideStart) {
+    if (!(await ensurePoint("start"))) { $("startInput").focus(); return null; }
+  }
   const s = overrideStart || state.start;
-  if (!s) { toast("請先設定起點"); return null; }
-  if (!state.end) { if (!(await geocodeEnd($("endInput").value))) { $("endInput").focus(); return null; } }
+  if (!s) { toast("請先設定起點：輸入地址、按定位或點地圖"); return null; }
+  if (!(await ensurePoint("end"))) { $("endInput").focus(); return null; }
   const body = { start: s, end: state.end, alternatives: true };
   if (state.wx === "rain") body.weather_override = { is_raining: true };
   if (state.wx === "clear") body.weather_override = { is_raining: false };
@@ -916,7 +949,7 @@ $("demoBtn").onclick = async () => {
   try { a = await geocode("東吳大學"); } catch (e) {}
   try { b = await geocode("台北101"); } catch (e) {}
   a = a || DEMO.start; b = b || DEMO.end;
-  setStart(a, "東吳大學（範例起點）", false); setEndCoord(b, "台北101（範例終點）");
+  setStart(a, "東吳大學（範例起點）", false); startChosen = true; setEndCoord(b, "台北101（範例終點）");
   doPlanAndCompare();
 };
 

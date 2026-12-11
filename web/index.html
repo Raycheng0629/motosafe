@@ -41,7 +41,10 @@
     </div>
     <div class="field">
       <span class="dot a"></span>
-      <input id="startInput" type="text" placeholder="起點（目前位置）" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" />
+      <input id="startInput" type="text" placeholder="起點（輸入地址／地標，或用右側按鈕）" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" />
+      <button id="startPinBtn" class="mini" title="在地圖上點選起點" aria-label="在地圖上點選起點">
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+      </button>
       <button id="locateBtn" class="mini" title="使用目前位置" aria-label="使用目前位置">
         <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
       </button>
@@ -49,6 +52,9 @@
     <div class="field">
       <span class="dot b"></span>
       <input id="endInput" type="text" placeholder="輸入目的地（地址或地標）" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" />
+      <button id="endPinBtn" class="mini" title="在地圖上點選終點" aria-label="在地圖上點選終點">
+        <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+      </button>
     </div>
     <div class="wx-row">
       <span class="wx-label">天氣情境</span>

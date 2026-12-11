@@ -115,7 +115,8 @@ input, textarea, select { font-size: 16px; }   /* iOS 不因 <16px 自動縮放 
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .dot.a { background: var(--nav); }
 .dot.b { background: var(--risk-3); }
-.mini { background: transparent; border: 0; color: var(--nav); cursor: pointer; padding: 0; flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
+.mini { background: transparent; border: 0; color: var(--nav); cursor: pointer; padding: 0; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; }
+.mini.armed { background: var(--nav); color: #fff; }
 
 .wx-row { display: flex; align-items: center; gap: 8px; padding: 2px; flex-wrap: wrap; }
 .wx-label { font-size: 12px; color: var(--text-2); }
