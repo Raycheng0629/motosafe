@@ -476,7 +476,7 @@ function renderTradeoff() {
   const dSumR = Math.round((rf.sum_r - rs.sum_r) * 10) / 10;
   const timePart = dMin > 0 ? `多花 ${dMin} 分鐘` : (dMin < 0 ? `還快 ${-dMin} 分鐘` : "時間相近");
   let gain;
-  if (dHot > 0) gain = `可避開 ${dHot} 處高風險路口`;
+  if (dHot > 0) gain = `可避開 ${dHot} 處高風險以上路口`;
   else if (dSumR > 0) gain = `沿途期望事故數可降低約 ${dSumR} 件`;
   else { el.classList.add("hidden"); return; }   // 無取捨優勢則不顯示，避免誤導
   el.innerHTML = `<span class="ti">🛡️</span><span>選「最安全路線」比最快路線${timePart}，${gain}。</span>`;
@@ -515,12 +515,14 @@ function renderCards() {
       <div class="rtop"><span class="rname">${name}</span><span class="badges">${badges}</span></div>
       <div class="rbig">${mins} <small>分鐘</small></div>
       <div class="rbar"><i style="width:${Math.min(100, score)}%;background:${RCOL[rt.summary.max_risk_level]}"></i></div>
-      <div class="rmeta"><div>距離 <b>${km}</b> km</div><div>沿途期望事故 <b>${sumr}</b></div><div>高風險 <b>${hi}</b>（極高 ${ext}）</div></div>
+      <div class="rmeta"><div>距離 <b>${km}</b> km</div><div>沿途期望事故 <b>${sumr}</b></div><div>高風險以上 <b>${hi}</b>（其中極高 ${ext}）</div></div>
     </div>`;
   }).join("");
   $("routeCards").querySelectorAll(".rcard").forEach((el) => el.onclick = () => { state.selected = +el.dataset.i; renderCards(); drawRoutes(false); });
   renderTradeoff();
-  $("explanation").innerHTML = `${data.explanation}<div class="eval-note">離線評估（500 組起訖點）：平衡路線較最快路線平均多約 4.7% 時間，沿途路口 113 年實際事故少約 22.5%；較安全路線多約 8.8%、少約 28.1%。</div>`;
+  const rainNote = (data.weather && data.weather.is_raining)
+    ? `<div class="eval-note">※ 雨天沿途期望事故數另乘 1.1 倍為情境假設，非模型預測。</div>` : "";
+  $("explanation").innerHTML = `${data.explanation}<div class="eval-note">離線評估（500 組起訖點）：平衡路線較最快路線平均多約 4.7% 時間，沿途路口 113 年實際事故少約 22.5%；較安全路線多約 8.8%、少約 28.1%。</div>${rainNote}`;
   const dq = data.data_quality;
   $("dataQuality").textContent = `路線：路網圖論（成本 t＋λ·r）　天氣：${data.weather.condition}（${dq.weather}）　說明：規則式`;
   $("weatherInfo").textContent = data.weather.is_raining ? "🌧 雨天情境" : "☀ 晴天情境";

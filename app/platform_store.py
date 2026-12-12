@@ -153,10 +153,26 @@ class PlatformStore:
                 continue
             if min_lon <= lo <= max_lon and min_lat <= la <= max_lat:
                 hits.append(i)
-        # 點太多時優先保留高風險（lv、mu 由高到低）
+        # 點太多時分層抽樣：四級各依數量比例分配名額，讓低/中/高/極高縮小時都看得到
+        # （原本只保留高風險，縮小時整個台北都紅橘，視覺上誤導）
         if len(hits) > max_points:
-            hits.sort(key=lambda i: (self.lv[i], self.mu[i]), reverse=True)
-            hits = hits[:max_points]
+            by_lv = {0: [], 1: [], 2: [], 3: []}
+            for i in hits:
+                by_lv[self.lv[i]].append(i)
+            total = len(hits)
+            picked = []
+            for lv_val, idxs in by_lv.items():
+                if not idxs:
+                    continue
+                quota = max(1, round(max_points * len(idxs) / total))
+                if len(idxs) <= quota:
+                    picked.extend(idxs)
+                else:
+                    # 依 mu 排序後等距取樣，保留該級內高低風險的代表性
+                    idxs.sort(key=lambda i: self.mu[i], reverse=True)
+                    step = len(idxs) / quota
+                    picked.extend(idxs[int(k * step)] for k in range(quota))
+            hits = picked
         out = []
         for i in hits:
             lv = self.lv[i]
